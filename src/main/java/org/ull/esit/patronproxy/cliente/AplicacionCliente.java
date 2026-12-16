@@ -3,7 +3,7 @@ package org.ull.esit.patronproxy.cliente;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.ull.esit.patronproxy.cliente.almacen.AlmacenContenidos;
-import org.ull.esit.patronproxy.cliente.json.CreadorJsonContenido;
+import org.ull.esit.patronproxy.json.CreadorJsonContenido;
 import org.ull.esit.patronproxy.modelo.Contenido;
 
 import java.io.IOException;

@@ -1,7 +1,7 @@
 package org.ull.esit.patronproxy.cliente.almacen;
 
-import org.ull.esit.patronproxy.cliente.json.CreadorJsonContenido;
-import org.ull.esit.patronproxy.cliente.json.LectorJsonContenido;
+import org.ull.esit.patronproxy.json.CreadorJsonContenido;
+import org.ull.esit.patronproxy.json.LectorJsonContenido;
 import org.ull.esit.patronproxy.modelo.Contenido;
 import org.ull.esit.patronproxy.modelo.Imagen;
 import org.ull.esit.patronproxy.modelo.Texto;
@@ -64,7 +64,7 @@ public class AlmacenContenidos {
      * @param datosImagen   bytes del fichero subido
      */
     public synchronized Contenido guardar(Integer id, String titulo, boolean isPhoto,
-            String texto, String nombreImagen, byte[] datosImagen) throws IOException {
+                                          String texto, String nombreImagen, byte[] datosImagen) throws IOException {
         if (titulo == null || titulo.isBlank()) {
             throw new IllegalArgumentException("El título es obligatorio");
         }
