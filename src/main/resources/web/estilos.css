@@ -89,10 +89,9 @@ body {
   text-align: center;
 }
 .estado p { margin: 0; font-weight: 300; }
-.estado button {
-  margin-top: 20px;
+.boton {
   padding: 10px 22px;
-  border: 0;
+  border: 1px solid var(--violeta);
   border-radius: 6px;
   background: var(--violeta);
   color: var(--blanco);
@@ -100,6 +99,32 @@ body {
   font-weight: 600;
   cursor: pointer;
 }
+.boton.secundario { background: var(--blanco); color: var(--violeta); }
+.boton:disabled { opacity: 0.5; cursor: default; }
+.boton-anadir { display: block; margin: 20px auto 0; }
+
+.acciones {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.formulario { display: flex; flex-direction: column; gap: 16px; }
+.formulario label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
+.formulario input, .formulario select, .formulario textarea {
+  padding: 9px 11px;
+  border: 1px solid #c9b3d8;
+  border-radius: 6px;
+  background: var(--blanco);
+  color: var(--texto);
+  font: inherit;
+  font-weight: 400;
+}
+.formulario textarea { min-height: 140px; resize: vertical; }
+.formulario small { font-weight: 300; }
+.formulario .acciones { margin-top: 0; }
+.error { color: #a40000; }
 
 .lista-contenidos {
   display: flex;
