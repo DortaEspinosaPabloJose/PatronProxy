@@ -1,4 +1,4 @@
-package es.ull.patronproxy.cliente.json;
+package org.ull.esit.json;
 
 import es.ull.patronproxy.modelo.Contenido;
 import es.ull.patronproxy.modelo.Imagen;
