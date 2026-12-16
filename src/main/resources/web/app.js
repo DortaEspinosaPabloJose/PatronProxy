@@ -22,7 +22,58 @@ function restaurarRol() {
   }
 }
 
+// Resúmenes del listado: { id, titulo, isPhoto }
 let contenidos = [];
+// Contenidos cuyo body ya se ha traído, por id
+const cargados = new Map();
+
+async function obtenerContenido(id) {
+  if (!cargados.has(id)) {
+    const respuesta = await fetch("/contenidos/" + id);
+    if (!respuesta.ok) throw new Error(await respuesta.text());
+    cargados.set(id, await respuesta.json());
+  }
+  return cargados.get(id);
+}
+
+// Pide el body de cada contenido cuando su hueco entra en pantalla
+const observador = new IntersectionObserver((entradas) => {
+  for (const entrada of entradas) {
+    if (!entrada.isIntersecting) continue;
+    observador.unobserve(entrada.target);
+    rellenar(entrada.target);
+  }
+});
+
+async function rellenar(hueco) {
+  try {
+    const contenido = await obtenerContenido(Number(hueco.dataset.id));
+    hueco.replaceWith(crearBody(contenido));
+  } catch (e) {
+    console.error(e);
+    hueco.textContent = "No se ha podido cargar este contenido";
+  }
+}
+
+function crearBody(contenido) {
+  if (!contenido.isPhoto) return crear("p", "", contenido.body);
+  const imagen = document.createElement("img");
+  imagen.src = "/imagenes/" + encodeURIComponent(contenido.body);
+  imagen.alt = contenido.titulo;
+  return imagen;
+}
+
+async function editar(id) {
+  try {
+    await obtenerContenido(id);
+  } catch (e) {
+    alert("No se ha podido abrir el contenido: " + e.message);
+    return;
+  }
+  if (rolActual() !== "profesor" || enEdicion !== null) return;
+  enEdicion = id;
+  pintar();
+}
 // null: sin formulario abierto; "nuevo": añadiendo; número: id del contenido en edición
 let enEdicion = null;
 
@@ -47,19 +98,18 @@ function crearElementoContenido(contenido) {
   const articulo = crear("article", "contenido");
   articulo.appendChild(crear("h2", "", contenido.titulo));
 
-  if (contenido.isPhoto) {
-    const imagen = document.createElement("img");
-    imagen.src = "/imagenes/" + encodeURIComponent(contenido.body);
-    imagen.alt = contenido.titulo;
-    articulo.appendChild(imagen);
+  if (cargados.has(contenido.id)) {
+    articulo.appendChild(crearBody(cargados.get(contenido.id)));
   } else {
-    articulo.appendChild(crear("p", "", contenido.body));
+    const hueco = crear("div", "hueco", "Cargando…");
+    hueco.dataset.id = contenido.id;
+    articulo.appendChild(hueco);
   }
 
   if (rolActual() === "profesor" && enEdicion === null) {
     const acciones = crear("div", "acciones");
     acciones.append(
-      crearBoton("Editar", "secundario", () => { enEdicion = contenido.id; pintar(); }),
+      crearBoton("Editar", "secundario", () => editar(contenido.id)),
       crearBoton("Eliminar", "secundario", () => eliminar(contenido))
     );
     articulo.appendChild(acciones);
@@ -162,9 +212,11 @@ async function eliminar(contenido) {
 
 function pintar() {
   const elementos = contenidos.map((c) =>
-    c.id === enEdicion ? crearFormulario(c) : crearElementoContenido(c));
+    c.id === enEdicion ? crearFormulario(cargados.get(c.id)) : crearElementoContenido(c));
   if (enEdicion === "nuevo") elementos.push(crearFormulario(null));
+  observador.disconnect();
   lista.replaceChildren(...elementos);
+  lista.querySelectorAll(".hueco").forEach((hueco) => observador.observe(hueco));
 
   mensajeEstado.textContent = "Todavía no hay contenidos en este curso";
   estado.hidden = elementos.length > 0;
@@ -176,6 +228,7 @@ async function cargarContenidos() {
     const respuesta = await fetch("/contenidos");
     if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`);
     contenidos = await respuesta.json();
+    cargados.clear();
     cargaCorrecta = true;
     pintar();
   } catch (e) {

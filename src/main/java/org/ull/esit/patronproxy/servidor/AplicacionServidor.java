@@ -2,6 +2,7 @@ package org.ull.esit.patronproxy.servidor;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import org.ull.esit.patronproxy.curso.Curso;
 import org.ull.esit.patronproxy.json.CreadorJsonContenido;
 import org.ull.esit.patronproxy.modelo.Contenido;
 
@@ -12,7 +13,6 @@ import java.net.InetSocketAddress;
 import java.net.URLConnection;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
@@ -25,11 +25,11 @@ public class AplicacionServidor {
     private static final int PUERTO_POR_DEFECTO = 9000;
 
     private static final CreadorJsonContenido creadorJson = new CreadorJsonContenido();
-    private static AlmacenServidor almacen;
+    private static Curso curso;
 
     public static void main(String[] args) throws IOException {
         int puerto = leerPuerto(args);
-        almacen = new AlmacenServidor(Path.of("datos-servidor"));
+        curso = new CursoReal(Path.of("datos-servidor"));
         HttpServer servidorWeb;
         try {
             servidorWeb = HttpServer.create(
@@ -75,17 +75,17 @@ public class AplicacionServidor {
         String ruta = intercambio.getRequestURI().getPath();
         try {
             if (ruta.equals("/contenidos") && metodo.equals("GET")) {
-                String json = almacen.listar().stream().map(creadorJson::crearResumen)
+                String json = curso.listar().stream().map(creadorJson::crearResumen)
                         .collect(Collectors.joining(",\n", "[", "]"));
                 responderJson(intercambio, 200, json);
             } else if (ruta.matches("/contenidos/-?\\d+") && metodo.equals("GET")) {
-                responderJson(intercambio, 200, creadorJson.crear(almacen.buscar(idDe(ruta))));
+                responderJson(intercambio, 200, creadorJson.crear(curso.obtener(idDe(ruta))));
             } else if (ruta.equals("/contenidos") && metodo.equals("POST")) {
                 responderJson(intercambio, 201, creadorJson.crear(guardar(intercambio, null)));
             } else if (ruta.matches("/contenidos/-?\\d+") && metodo.equals("PUT")) {
                 responderJson(intercambio, 200, creadorJson.crear(guardar(intercambio, idDe(ruta))));
             } else if (ruta.matches("/contenidos/-?\\d+") && metodo.equals("DELETE")) {
-                almacen.eliminar(idDe(ruta));
+                curso.eliminar(idDe(ruta));
                 try (intercambio) {
                     intercambio.sendResponseHeaders(204, -1);
                 }
@@ -119,8 +119,11 @@ public class AplicacionServidor {
         boolean isPhoto = Boolean.parseBoolean(query.get("isPhoto"));
         byte[] cuerpo = intercambio.getRequestBody().readAllBytes();
         String texto = isPhoto ? null : new String(cuerpo, StandardCharsets.UTF_8);
-        return almacen.guardar(id, query.get("titulo"), isPhoto, texto,
-                isPhoto ? query.get("nombre") : null, cuerpo);
+        String titulo = query.get("titulo");
+        String nombre = isPhoto ? query.get("nombre") : null;
+        return id == null
+                ? curso.crear(titulo, isPhoto, texto, nombre, cuerpo)
+                : curso.editar(id, titulo, isPhoto, texto, nombre, cuerpo);
     }
 
     private static Map<String, String> leerQuery(String query) {
@@ -141,15 +144,24 @@ public class AplicacionServidor {
     /** GET /imagenes/{nombre} */
     private static void servirImagen(HttpExchange intercambio) throws IOException {
         String nombre = intercambio.getRequestURI().getPath().substring("/imagenes/".length());
-        Path fichero = almacen.rutaImagen(nombre);
-        if (!intercambio.getRequestMethod().equals("GET") || fichero == null
-                || !Files.isRegularFile(fichero)) {
+        if (!intercambio.getRequestMethod().equals("GET")) {
             responderTexto(intercambio, 404, "No encontrado");
+            return;
+        }
+        byte[] datos;
+        try {
+            datos = curso.obtenerImagen(nombre);
+        } catch (NoSuchElementException e) {
+            responderTexto(intercambio, 404, e.getMessage());
+            return;
+        } catch (IOException e) {
+            e.printStackTrace();
+            responderTexto(intercambio, 500, "Error al obtener la imagen");
             return;
         }
         String tipo = nombre.toLowerCase().endsWith(".webp") ? "image/webp"
                 : URLConnection.guessContentTypeFromName(nombre.toLowerCase());
-        responder(intercambio, 200, tipo, Files.readAllBytes(fichero));
+        responder(intercambio, 200, tipo, datos);
     }
 
     private static void responderJson(HttpExchange intercambio, int estado, String json)

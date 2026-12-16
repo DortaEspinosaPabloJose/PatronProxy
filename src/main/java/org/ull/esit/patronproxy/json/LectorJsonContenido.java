@@ -2,9 +2,12 @@ package org.ull.esit.patronproxy.json;
 
 import org.ull.esit.patronproxy.modelo.Contenido;
 import org.ull.esit.patronproxy.modelo.Imagen;
+import org.ull.esit.patronproxy.modelo.ResumenContenido;
 import org.ull.esit.patronproxy.modelo.Texto;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -21,6 +24,16 @@ public class LectorJsonContenido {
         boolean isPhoto = campo(campos, "isPhoto", Boolean.class);
         String body = campo(campos, "body", String.class);
         return isPhoto ? new Imagen(id, titulo, body) : new Texto(id, titulo, body);
+    }
+
+    /** Lee el listado del curso: un array de contenidos sin body. */
+    public List<ResumenContenido> leerResumenes(String json) {
+        return new Analizador(json).leerArray().stream()
+                .map(campos -> new ResumenContenido(
+                        campo(campos, "id", Integer.class),
+                        campo(campos, "titulo", String.class),
+                        campo(campos, "isPhoto", Boolean.class)))
+                .toList();
     }
 
     private <T> T campo(Map<String, Object> campos, String nombre, Class<T> tipo) {
@@ -42,6 +55,41 @@ public class LectorJsonContenido {
         }
 
         Map<String, Object> leerObjeto() {
+            Map<String, Object> campos = objeto();
+            comprobarFinal();
+            return campos;
+        }
+
+        List<Map<String, Object>> leerArray() {
+            List<Map<String, Object>> objetos = new ArrayList<>();
+            saltarEspacios();
+            esperar('[');
+            saltarEspacios();
+            if (actual() == ']') {
+                pos++;
+            } else {
+                while (true) {
+                    objetos.add(objeto());
+                    saltarEspacios();
+                    if (actual() == ']') {
+                        pos++;
+                        break;
+                    }
+                    esperar(',');
+                }
+            }
+            comprobarFinal();
+            return objetos;
+        }
+
+        private void comprobarFinal() {
+            saltarEspacios();
+            if (pos != texto.length()) {
+                throw error("Hay texto después del final del JSON");
+            }
+        }
+
+        private Map<String, Object> objeto() {
             Map<String, Object> campos = new HashMap<>();
             saltarEspacios();
             esperar('{');
@@ -65,10 +113,6 @@ public class LectorJsonContenido {
                     }
                     esperar(',');
                 }
-            }
-            saltarEspacios();
-            if (pos != texto.length()) {
-                throw error("Hay texto después del objeto");
             }
             return campos;
         }

@@ -146,6 +146,10 @@ body {
   font-weight: 600;
 }
 .contenido p { margin: 0; white-space: pre-wrap; }
+.hueco {
+  min-height: 160px;
+  font-weight: 300;
+}
 .contenido img { display: block; max-width: 100%; height: auto; }
 
 .pie {

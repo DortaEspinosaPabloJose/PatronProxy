@@ -2,7 +2,8 @@ package org.ull.esit.patronproxy.cliente;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-import org.ull.esit.patronproxy.cliente.almacen.AlmacenContenidos;
+import org.ull.esit.patronproxy.cliente.proxy.ProxyCurso;
+import org.ull.esit.patronproxy.curso.Curso;
 import org.ull.esit.patronproxy.json.CreadorJsonContenido;
 import org.ull.esit.patronproxy.modelo.Contenido;
 
@@ -11,12 +12,9 @@ import java.io.InputStream;
 import java.net.BindException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.net.URISyntaxException;
 import java.net.URLConnection;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -26,9 +24,10 @@ import java.util.stream.Collectors;
 public class AplicacionCliente {
 
     private static final int PUERTO_POR_DEFECTO = 8080;
+    private static final int PUERTO_SERVIDOR_POR_DEFECTO = 9000;
 
     private static final CreadorJsonContenido creadorJson = new CreadorJsonContenido();
-    private static AlmacenContenidos almacen;
+    private static Curso curso;
 
     private record Recurso(String fichero, String tipo) {}
 
@@ -39,8 +38,9 @@ public class AplicacionCliente {
             "/app.js", new Recurso("/web/app.js", "text/javascript; charset=utf-8"));
 
     public static void main(String[] args) throws IOException {
-        int puerto = leerPuerto(args);
-        almacen = new AlmacenContenidos(carpetaDelJar());
+        int puerto = leerPuerto(args, 0, PUERTO_POR_DEFECTO);
+        int puertoServidor = leerPuerto(args, 1, PUERTO_SERVIDOR_POR_DEFECTO);
+        curso = new ProxyCurso(puertoServidor);
         HttpServer servidorWeb;
         try {
             servidorWeb = HttpServer.create(
@@ -58,28 +58,19 @@ public class AplicacionCliente {
         System.out.println("Cliente disponible en http://localhost:" + puerto);
     }
 
-    private static Path carpetaDelJar() {
-        try {
-            return Path.of(AplicacionCliente.class.getProtectionDomain()
-                    .getCodeSource().getLocation().toURI()).getParent();
-        } catch (URISyntaxException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    private static int leerPuerto(String[] args) {
-        if (args.length == 0) {
-            return PUERTO_POR_DEFECTO;
+    private static int leerPuerto(String[] args, int posicion, int porDefecto) {
+        if (args.length <= posicion) {
+            return porDefecto;
         }
         try {
-            int puerto = Integer.parseInt(args[0]);
+            int puerto = Integer.parseInt(args[posicion]);
             if (puerto >= 1 && puerto <= 65535) {
                 return puerto;
             }
         } catch (NumberFormatException e) {
             // Se informa abajo
         }
-        System.err.println("Puerto no válido: " + args[0] + " (debe estar entre 1 y 65535)");
+        System.err.println("Puerto no válido: " + args[posicion] + " (debe estar entre 1 y 65535)");
         System.exit(1);
         return -1;
     }
@@ -97,24 +88,24 @@ public class AplicacionCliente {
     }
 
     /**
-     * GET /contenidos, POST /contenidos, PUT /contenidos/{id} y DELETE /contenidos/{id}.
-     * De momento trabaja con el almacén local; más adelante irá a la instancia
-     * servidor a través del proxy.
+     * Rutas que usa la página. Todas se atienden a través de {@link ProxyCurso}.
      */
     private static void servirContenidos(HttpExchange intercambio) throws IOException {
         String metodo = intercambio.getRequestMethod();
         String ruta = intercambio.getRequestURI().getPath();
         try {
             if (ruta.equals("/contenidos") && metodo.equals("GET")) {
-                String json = almacen.listar().stream().map(creadorJson::crear)
+                String json = curso.listar().stream().map(creadorJson::crearResumen)
                         .collect(Collectors.joining(",\n", "[", "]"));
                 responderJson(intercambio, 200, json);
+            } else if (ruta.matches("/contenidos/-?\\d+") && metodo.equals("GET")) {
+                responderJson(intercambio, 200, creadorJson.crear(curso.obtener(idDe(ruta))));
             } else if (ruta.equals("/contenidos") && metodo.equals("POST")) {
                 responderJson(intercambio, 201, creadorJson.crear(guardar(intercambio, null)));
             } else if (ruta.matches("/contenidos/-?\\d+") && metodo.equals("PUT")) {
                 responderJson(intercambio, 200, creadorJson.crear(guardar(intercambio, idDe(ruta))));
             } else if (ruta.matches("/contenidos/-?\\d+") && metodo.equals("DELETE")) {
-                almacen.eliminar(idDe(ruta));
+                curso.eliminar(idDe(ruta));
                 try (intercambio) {
                     intercambio.sendResponseHeaders(204, -1);
                 }
@@ -127,7 +118,7 @@ public class AplicacionCliente {
             responderTexto(intercambio, 404, e.getMessage());
         } catch (IOException e) {
             e.printStackTrace();
-            responderTexto(intercambio, 500, "Error al acceder a los ficheros");
+            responderTexto(intercambio, 500, e.getMessage());
         }
     }
 
@@ -148,8 +139,11 @@ public class AplicacionCliente {
         boolean isPhoto = Boolean.parseBoolean(query.get("isPhoto"));
         byte[] cuerpo = intercambio.getRequestBody().readAllBytes();
         String texto = isPhoto ? null : new String(cuerpo, StandardCharsets.UTF_8);
-        return almacen.guardar(id, query.get("titulo"), isPhoto, texto,
-                isPhoto ? query.get("nombre") : null, cuerpo);
+        String titulo = query.get("titulo");
+        String nombre = isPhoto ? query.get("nombre") : null;
+        return id == null
+                ? curso.crear(titulo, isPhoto, texto, nombre, cuerpo)
+                : curso.editar(id, titulo, isPhoto, texto, nombre, cuerpo);
     }
 
     private static Map<String, String> leerQuery(String query) {
@@ -170,15 +164,24 @@ public class AplicacionCliente {
     /** GET /imagenes/{nombre}: provisional, hasta que las sirva la instancia servidor. */
     private static void servirImagen(HttpExchange intercambio) throws IOException {
         String nombre = intercambio.getRequestURI().getPath().substring("/imagenes/".length());
-        Path fichero = almacen.rutaImagen(nombre);
-        if (!intercambio.getRequestMethod().equals("GET") || fichero == null
-                || !Files.isRegularFile(fichero)) {
+        if (!intercambio.getRequestMethod().equals("GET")) {
             responderTexto(intercambio, 404, "No encontrado");
+            return;
+        }
+        byte[] datos;
+        try {
+            datos = curso.obtenerImagen(nombre);
+        } catch (NoSuchElementException e) {
+            responderTexto(intercambio, 404, e.getMessage());
+            return;
+        } catch (IOException e) {
+            e.printStackTrace();
+            responderTexto(intercambio, 500, "Error al obtener la imagen");
             return;
         }
         String tipo = nombre.toLowerCase().endsWith(".webp") ? "image/webp"
                 : URLConnection.guessContentTypeFromName(nombre.toLowerCase());
-        responder(intercambio, 200, tipo, Files.readAllBytes(fichero));
+        responder(intercambio, 200, tipo, datos);
     }
 
     private static void responderJson(HttpExchange intercambio, int estado, String json)

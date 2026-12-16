@@ -1,6 +1,7 @@
 package org.ull.esit.patronproxy.json;
 
 import org.ull.esit.patronproxy.modelo.Contenido;
+import org.ull.esit.patronproxy.modelo.ResumenContenido;
 
 /** Crea el JSON de un contenido a partir de lo que introduce el profesor. */
 public class CreadorJsonContenido {
@@ -16,6 +17,15 @@ public class CreadorJsonContenido {
 
     public String crear(Contenido contenido) {
         return crear(contenido.getId(), contenido.getTitulo(), contenido.isPhoto(), contenido.getBody());
+    }
+
+    /** JSON de un contenido sin su body, para el listado del curso. */
+    public String crearResumen(ResumenContenido resumen) {
+        return "{\n"
+                + "  \"id\": " + resumen.id() + ",\n"
+                + "  \"titulo\": " + cadena(resumen.titulo()) + ",\n"
+                + "  \"isPhoto\": " + resumen.isPhoto() + "\n"
+                + "}";
     }
 
     private String cadena(String valor) {
