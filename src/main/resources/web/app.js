@@ -1,0 +1,202 @@
+const CLAVE_ROL = "rol";
+
+const estado = document.getElementById("estado");
+const mensajeEstado = document.getElementById("mensaje-estado");
+const botonAnadir = document.getElementById("boton-anadir");
+const lista = document.getElementById("lista-contenidos");
+
+let cargaCorrecta = false;
+
+function rolActual() {
+  return document.querySelector('input[name="rol"]:checked').value;
+}
+
+function restaurarRol() {
+  try {
+    const guardado = localStorage.getItem(CLAVE_ROL);
+    if (guardado === "alumno" || guardado === "profesor") {
+      document.querySelector(`input[name="rol"][value="${guardado}"]`).checked = true;
+    }
+  } catch (e) {
+    // Sin almacenamiento disponible: se queda en Alumno
+  }
+}
+
+let contenidos = [];
+// null: sin formulario abierto; "nuevo": añadiendo; número: id del contenido en edición
+let enEdicion = null;
+
+function crear(etiqueta, clase, texto) {
+  const elemento = document.createElement(etiqueta);
+  if (clase) elemento.className = clase;
+  if (texto !== undefined) elemento.textContent = texto;
+  return elemento;
+}
+
+function crearBoton(texto, clase, accion) {
+  const boton = crear("button", "boton " + clase, texto);
+  boton.type = "button";
+  if (accion) boton.addEventListener("click", accion);
+  return boton;
+}
+
+// Construye el elemento de un contenido.
+// Formato: { id: int, titulo: String, isPhoto: bool, body: String }.
+// Si isPhoto es true, body es el nombre de la imagen; si no, el texto completo.
+function crearElementoContenido(contenido) {
+  const articulo = crear("article", "contenido");
+  articulo.appendChild(crear("h2", "", contenido.titulo));
+
+  if (contenido.isPhoto) {
+    const imagen = document.createElement("img");
+    imagen.src = "/imagenes/" + encodeURIComponent(contenido.body);
+    imagen.alt = contenido.titulo;
+    articulo.appendChild(imagen);
+  } else {
+    articulo.appendChild(crear("p", "", contenido.body));
+  }
+
+  if (rolActual() === "profesor" && enEdicion === null) {
+    const acciones = crear("div", "acciones");
+    acciones.append(
+      crearBoton("Editar", "secundario", () => { enEdicion = contenido.id; pintar(); }),
+      crearBoton("Eliminar", "secundario", () => eliminar(contenido))
+    );
+    articulo.appendChild(acciones);
+  }
+  return articulo;
+}
+
+function campo(etiqueta, control) {
+  const label = crear("label", "", etiqueta);
+  label.appendChild(control);
+  return label;
+}
+
+// Formulario para añadir (contenido = null) o editar un contenido.
+function crearFormulario(contenido) {
+  const articulo = crear("article", "contenido");
+  const form = crear("form", "formulario");
+  form.noValidate = true;
+
+  const titulo = document.createElement("input");
+  titulo.value = contenido ? contenido.titulo : "";
+
+  const tipo = document.createElement("select");
+  tipo.add(new Option("Texto", "texto"));
+  tipo.add(new Option("Imagen", "imagen"));
+  tipo.value = contenido && contenido.isPhoto ? "imagen" : "texto";
+
+  const texto = document.createElement("textarea");
+  texto.value = contenido && !contenido.isPhoto ? contenido.body : "";
+  const campoTexto = campo("Texto", texto);
+
+  const fichero = document.createElement("input");
+  fichero.type = "file";
+  fichero.accept = ".png,.jpg,.jpeg,.gif,.webp";
+  const campoImagen = campo("Imagen", fichero);
+  if (contenido && contenido.isPhoto) {
+    campoImagen.appendChild(crear("small", "",
+      `Imagen actual: ${contenido.body}. Elige otro fichero solo si quieres cambiarla.`));
+  }
+
+  const ajustarTipo = () => {
+    campoTexto.hidden = tipo.value !== "texto";
+    campoImagen.hidden = tipo.value !== "imagen";
+  };
+  tipo.addEventListener("change", ajustarTipo);
+  ajustarTipo();
+
+  const error = crear("div", "error");
+  error.setAttribute("role", "alert");
+
+  const guardar = crearBoton("Guardar", "");
+  guardar.type = "submit";
+  const acciones = crear("div", "acciones");
+  acciones.append(crearBoton("Cancelar", "secundario", () => { enEdicion = null; pintar(); }), guardar);
+
+  form.append(campo("Título", titulo), campo("Tipo", tipo), campoTexto, campoImagen, error, acciones);
+  form.addEventListener("submit", async (evento) => {
+    evento.preventDefault();
+    error.textContent = "";
+    guardar.disabled = true;
+
+    const esImagen = tipo.value === "imagen";
+    const query = new URLSearchParams({ titulo: titulo.value, isPhoto: esImagen });
+    let cuerpo = texto.value;
+    if (esImagen) {
+      cuerpo = fichero.files[0] || "";
+      if (fichero.files[0]) query.set("nombre", fichero.files[0].name);
+    }
+    try {
+      const respuesta = await fetch(
+        "/contenidos" + (contenido ? "/" + contenido.id : "") + "?" + query,
+        {
+          method: contenido ? "PUT" : "POST",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: cuerpo,
+        });
+      if (!respuesta.ok) throw new Error(await respuesta.text());
+      enEdicion = null;
+      await cargarContenidos();
+    } catch (e) {
+      error.textContent = "No se ha podido guardar: " + e.message;
+      guardar.disabled = false;
+    }
+  });
+
+  articulo.appendChild(form);
+  return articulo;
+}
+
+async function eliminar(contenido) {
+  if (!confirm(`¿Seguro que quieres eliminar "${contenido.titulo}"?`)) return;
+  try {
+    const respuesta = await fetch("/contenidos/" + contenido.id, { method: "DELETE" });
+    if (!respuesta.ok) throw new Error(await respuesta.text());
+  } catch (e) {
+    alert("No se ha podido eliminar: " + e.message);
+  }
+  await cargarContenidos();
+}
+
+function pintar() {
+  const elementos = contenidos.map((c) =>
+    c.id === enEdicion ? crearFormulario(c) : crearElementoContenido(c));
+  if (enEdicion === "nuevo") elementos.push(crearFormulario(null));
+  lista.replaceChildren(...elementos);
+
+  mensajeEstado.textContent = "Todavía no hay contenidos en este curso";
+  estado.hidden = elementos.length > 0;
+  botonAnadir.hidden = rolActual() !== "profesor" || enEdicion !== null;
+}
+
+async function cargarContenidos() {
+  try {
+    const respuesta = await fetch("/contenidos");
+    if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`);
+    contenidos = await respuesta.json();
+    cargaCorrecta = true;
+    pintar();
+  } catch (e) {
+    console.error(e);
+    cargaCorrecta = false;
+    lista.replaceChildren();
+    mensajeEstado.textContent = "No se han podido cargar los contenidos";
+    estado.hidden = false;
+    botonAnadir.hidden = true;
+  }
+}
+
+botonAnadir.addEventListener("click", () => { enEdicion = "nuevo"; pintar(); });
+
+document.querySelectorAll('input[name="rol"]').forEach((opcion) =>
+  opcion.addEventListener("change", () => {
+    try { localStorage.setItem(CLAVE_ROL, rolActual()); } catch (e) {}
+    enEdicion = null;
+    if (cargaCorrecta) pintar();
+  })
+);
+
+restaurarRol();
+cargarContenidos();

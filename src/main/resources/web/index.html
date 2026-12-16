@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DISEÑO ARQUITECTÓNICOS Y PATRONES | Universidad de La Laguna</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/estilos.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="cabecera">
+    <div class="marca">Universidad <span>de La Laguna</span></div>
+    <fieldset class="selector-rol">
+      <legend>Rol de usuario</legend>
+      <label><input type="radio" name="rol" value="alumno" checked><span>Alumno</span></label>
+      <label><input type="radio" name="rol" value="profesor"><span>Profesor</span></label>
+    </fieldset>
+  </header>
+
+  <main class="curso">
+    <h1>DISEÑO ARQUITECTÓNICOS Y PATRONES</h1>
+
+    <div id="estado" class="estado" role="status">
+      <p id="mensaje-estado">Cargando contenidos…</p>
+    </div>
+
+    <div id="lista-contenidos" class="lista-contenidos"></div>
+    <button id="boton-anadir" class="boton boton-anadir" type="button" hidden>Añadir contenido</button>
+  </main>
+
+  <footer class="pie">
+    <p>© 2026 Universidad de La Laguna. Todos los derechos reservados.</p>
+    <p>Aviso legal · Política de privacidad · Política de cookies · Accesibilidad</p>
+    <p>Prototipo con fines académicos. No es un sitio web oficial de la Universidad de La Laguna.</p>
+  </footer>
+</body>
+</html>
