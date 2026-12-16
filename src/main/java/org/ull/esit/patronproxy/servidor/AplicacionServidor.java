@@ -1,8 +1,15 @@
 package org.ull.esit.patronproxy.servidor;
 
+import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import org.ull.esit.patronproxy.curso.AccesoDenegadoException;
+import org.ull.esit.patronproxy.curso.Contexto;
 import org.ull.esit.patronproxy.curso.Curso;
+import org.ull.esit.patronproxy.curso.Rol;
+import org.ull.esit.patronproxy.demo.ControlDemo;
+import org.ull.esit.patronproxy.demo.PuntoDeParada;
+import org.ull.esit.patronproxy.proxy.ProxySeguridad;
 import org.ull.esit.patronproxy.json.CreadorJsonContenido;
 import org.ull.esit.patronproxy.modelo.Contenido;
 
@@ -10,13 +17,13 @@ import java.io.IOException;
 import java.net.BindException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.net.URLConnection;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
 
 /** Instancia servidor: guarda los contenidos del curso y los sirve por HTTP en localhost. */
@@ -29,7 +36,8 @@ public class AplicacionServidor {
 
     public static void main(String[] args) throws IOException {
         int puerto = leerPuerto(args);
-        curso = new CursoReal(Path.of("datos-servidor"));
+        curso = new PuntoDeParada("ProxySeguridadServidor", new ProxySeguridad(
+                new PuntoDeParada("CursoReal", new CursoReal(Path.of("datos-servidor")))));
         HttpServer servidorWeb;
         try {
             servidorWeb = HttpServer.create(
@@ -42,6 +50,9 @@ public class AplicacionServidor {
         }
         servidorWeb.createContext("/contenidos", AplicacionServidor::servirContenidos);
         servidorWeb.createContext("/imagenes/", AplicacionServidor::servirImagen);
+        // Varios hilos: una petición en pausa no debe bloquear al botón "Siguiente"
+        servidorWeb.setExecutor(Executors.newCachedThreadPool());
+        servidorWeb.createContext("/demo/", AplicacionServidor::servirDemo);
         servidorWeb.start();
         System.out.println("Servidor disponible en http://localhost:" + puerto);
     }
@@ -73,6 +84,7 @@ public class AplicacionServidor {
     private static void servirContenidos(HttpExchange intercambio) throws IOException {
         String metodo = intercambio.getRequestMethod();
         String ruta = intercambio.getRequestURI().getPath();
+        iniciarContexto(intercambio);
         try {
             if (ruta.equals("/contenidos") && metodo.equals("GET")) {
                 String json = curso.listar().stream().map(creadorJson::crearResumen)
@@ -92,6 +104,8 @@ public class AplicacionServidor {
             } else {
                 responderTexto(intercambio, 404, "No encontrado");
             }
+        } catch (AccesoDenegadoException e) {
+            responderTexto(intercambio, 403, e.getMessage());
         } catch (IllegalArgumentException e) {
             responderTexto(intercambio, 400, e.getMessage());
         } catch (NoSuchElementException e) {
@@ -99,7 +113,14 @@ public class AplicacionServidor {
         } catch (IOException e) {
             e.printStackTrace();
             responderTexto(intercambio, 500, "Error al acceder a los ficheros");
+        } finally {
+            Contexto.limpiar();
         }
+    }
+
+    private static void iniciarContexto(HttpExchange intercambio) {
+        Headers cabeceras = intercambio.getRequestHeaders();
+        Contexto.iniciar(Rol.desde(cabeceras.getFirst("X-Rol")), "1".equals(cabeceras.getFirst("X-Demo")));
     }
 
     private static int idDe(String ruta) {
@@ -120,10 +141,11 @@ public class AplicacionServidor {
         byte[] cuerpo = intercambio.getRequestBody().readAllBytes();
         String texto = isPhoto ? null : new String(cuerpo, StandardCharsets.UTF_8);
         String titulo = query.get("titulo");
+        boolean visible = !"false".equals(query.get("visible"));
         String nombre = isPhoto ? query.get("nombre") : null;
         return id == null
-                ? curso.crear(titulo, isPhoto, texto, nombre, cuerpo)
-                : curso.editar(id, titulo, isPhoto, texto, nombre, cuerpo);
+                ? curso.crear(titulo, isPhoto, visible, texto, nombre, cuerpo)
+                : curso.editar(id, titulo, isPhoto, visible, texto, nombre, cuerpo);
     }
 
     private static Map<String, String> leerQuery(String query) {
@@ -141,27 +163,50 @@ public class AplicacionServidor {
         return parametros;
     }
 
-    /** GET /imagenes/{nombre} */
+    /** GET /imagenes/{id}: la imagen del contenido con ese id. */
     private static void servirImagen(HttpExchange intercambio) throws IOException {
-        String nombre = intercambio.getRequestURI().getPath().substring("/imagenes/".length());
-        if (!intercambio.getRequestMethod().equals("GET")) {
+        String ruta = intercambio.getRequestURI().getPath();
+        if (!intercambio.getRequestMethod().equals("GET") || !ruta.matches("/imagenes/\\d+")) {
             responderTexto(intercambio, 404, "No encontrado");
             return;
         }
-        byte[] datos;
+        iniciarContexto(intercambio);
         try {
-            datos = curso.obtenerImagen(nombre);
-        } catch (NoSuchElementException e) {
+            byte[] datos = curso.obtenerImagen(idDe(ruta));
+            responder(intercambio, 200, tipoDeImagen(datos), datos);
+        } catch (AccesoDenegadoException e) {
+            responderTexto(intercambio, 403, e.getMessage());
+        } catch (NoSuchElementException | IllegalArgumentException e) {
             responderTexto(intercambio, 404, e.getMessage());
-            return;
         } catch (IOException e) {
             e.printStackTrace();
             responderTexto(intercambio, 500, "Error al obtener la imagen");
-            return;
+        } finally {
+            Contexto.limpiar();
         }
-        String tipo = nombre.toLowerCase().endsWith(".webp") ? "image/webp"
-                : URLConnection.guessContentTypeFromName(nombre.toLowerCase());
-        responder(intercambio, 200, tipo, datos);
+    }
+
+    private static String tipoDeImagen(byte[] d) {
+        if (d.length > 3 && (d[0] & 0xff) == 0x89 && d[1] == 'P') return "image/png";
+        if (d.length > 2 && (d[0] & 0xff) == 0xff && (d[1] & 0xff) == 0xd8) return "image/jpeg";
+        if (d.length > 3 && d[0] == 'G' && d[1] == 'I' && d[2] == 'F') return "image/gif";
+        if (d.length > 11 && d[0] == 'R' && d[8] == 'W' && d[9] == 'E') return "image/webp";
+        return "application/octet-stream";
+    }
+
+    /** Control del modo demostración. Lo usa la instancia cliente. */
+    private static void servirDemo(HttpExchange intercambio) throws IOException {
+        String accion = intercambio.getRequestMethod() + " " + intercambio.getRequestURI().getPath();
+        switch (accion) {
+            case "GET /demo/estado" -> { }
+            case "POST /demo/siguiente" -> ControlDemo.siguiente();
+            case "POST /demo/soltar" -> ControlDemo.soltarTodo();
+            default -> {
+                responderTexto(intercambio, 404, "No encontrado");
+                return;
+            }
+        }
+        responderJson(intercambio, 200, ControlDemo.estado("servidor"));
     }
 
     private static void responderJson(HttpExchange intercambio, int estado, String json)
@@ -180,6 +225,8 @@ public class AplicacionServidor {
             throws IOException {
         try (intercambio) {
             intercambio.getResponseHeaders().set("Content-Type", tipo);
+            // Sin caché del navegador, para que todas las peticiones pasen por los proxies
+            intercambio.getResponseHeaders().set("Cache-Control", "no-store");
             intercambio.sendResponseHeaders(estado, cuerpo.length);
             intercambio.getResponseBody().write(cuerpo);
         }

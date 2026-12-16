@@ -23,7 +23,13 @@ public class LectorJsonContenido {
         String titulo = campo(campos, "titulo", String.class);
         boolean isPhoto = campo(campos, "isPhoto", Boolean.class);
         String body = campo(campos, "body", String.class);
-        return isPhoto ? new Imagen(id, titulo, body) : new Texto(id, titulo, body);
+        boolean visible = visible(campos);
+        return isPhoto ? new Imagen(id, titulo, body, visible) : new Texto(id, titulo, body, visible);
+    }
+
+    /** Los contenidos guardados antes de existir este campo se consideran visibles. */
+    private boolean visible(Map<String, Object> campos) {
+        return !campos.containsKey("visible") || campo(campos, "visible", Boolean.class);
     }
 
     /** Lee el listado del curso: un array de contenidos sin body. */
@@ -32,7 +38,8 @@ public class LectorJsonContenido {
                 .map(campos -> new ResumenContenido(
                         campo(campos, "id", Integer.class),
                         campo(campos, "titulo", String.class),
-                        campo(campos, "isPhoto", Boolean.class)))
+                        campo(campos, "isPhoto", Boolean.class),
+                        visible(campos)))
                 .toList();
     }
 

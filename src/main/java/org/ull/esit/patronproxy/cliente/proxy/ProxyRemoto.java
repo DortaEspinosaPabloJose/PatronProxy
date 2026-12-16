@@ -1,6 +1,9 @@
 package org.ull.esit.patronproxy.cliente.proxy;
 
+import org.ull.esit.patronproxy.curso.AccesoDenegadoException;
+import org.ull.esit.patronproxy.curso.Contexto;
 import org.ull.esit.patronproxy.curso.Curso;
+import org.ull.esit.patronproxy.demo.PuntoDeParada;
 import org.ull.esit.patronproxy.json.LectorJsonContenido;
 import org.ull.esit.patronproxy.modelo.Contenido;
 import org.ull.esit.patronproxy.modelo.ResumenContenido;
@@ -23,7 +26,7 @@ import java.util.NoSuchElementException;
  * Proxy remoto: representa en la instancia cliente al {@code CursoReal} que vive en el servidor
  * y le delega cada operación por HTTP.
  */
-public class ProxyCurso implements Curso {
+public class ProxyRemoto implements Curso {
 
     private final String urlServidor;
     private final HttpClient http = HttpClient.newBuilder()
@@ -33,7 +36,7 @@ public class ProxyCurso implements Curso {
             .build();
     private final LectorJsonContenido lector = new LectorJsonContenido();
 
-    public ProxyCurso(int puertoServidor) {
+    public ProxyRemoto(int puertoServidor) {
         this.urlServidor = "http://localhost:" + puertoServidor;
     }
 
@@ -44,32 +47,27 @@ public class ProxyCurso implements Curso {
 
     @Override
     public Contenido obtener(int id) throws IOException {
-        return cargarRecursos(id);
-    }
-
-    /** Carga perezosa: el body de un contenido solo se trae del servidor cuando se pide. */
-    public Contenido cargarRecursos(int id) throws IOException {
         return lector.leer(texto(enviar("GET", "/contenidos/" + id, BodyPublishers.noBody())));
     }
 
     @Override
-    public byte[] obtenerImagen(String nombre) throws IOException {
-        return enviar("GET", "/imagenes/" + codificar(nombre), BodyPublishers.noBody());
+    public byte[] obtenerImagen(int id) throws IOException {
+        return enviar("GET", "/imagenes/" + id, BodyPublishers.noBody());
     }
 
     @Override
-    public Contenido crear(String titulo, boolean isPhoto, String texto,
+    public Contenido crear(String titulo, boolean isPhoto, boolean visible, String texto,
                            String nombreImagen, byte[] datosImagen) throws IOException {
         return lector.leer(texto(enviar("POST",
-                "/contenidos" + query(titulo, isPhoto, nombreImagen),
+                "/contenidos" + query(titulo, isPhoto, visible, nombreImagen),
                 cuerpo(isPhoto, texto, datosImagen))));
     }
 
     @Override
-    public Contenido editar(int id, String titulo, boolean isPhoto, String texto,
+    public Contenido editar(int id, String titulo, boolean isPhoto, boolean visible, String texto,
                             String nombreImagen, byte[] datosImagen) throws IOException {
         return lector.leer(texto(enviar("PUT",
-                "/contenidos/" + id + query(titulo, isPhoto, nombreImagen),
+                "/contenidos/" + id + query(titulo, isPhoto, visible, nombreImagen),
                 cuerpo(isPhoto, texto, datosImagen))));
     }
 
@@ -79,11 +77,18 @@ public class ProxyCurso implements Curso {
     }
 
     private byte[] enviar(String metodo, String ruta, BodyPublisher cuerpo) throws IOException {
-        HttpRequest peticion = HttpRequest.newBuilder(URI.create(urlServidor + ruta))
-                .timeout(Duration.ofSeconds(15))
+        PuntoDeParada.nota("Petición HTTP al servidor: " + metodo + " " + ruta.replaceAll("\\?.*", ""));
+        HttpRequest.Builder constructor = HttpRequest.newBuilder(URI.create(urlServidor + ruta))
                 .header("Content-Type", "application/octet-stream")
-                .method(metodo, cuerpo)
-                .build();
+                .header("X-Rol", Contexto.rol().name())
+                .method(metodo, cuerpo);
+        if (Contexto.demo()) {
+            // Sin tiempo límite: el servidor puede estar parado esperando a "Siguiente"
+            constructor.header("X-Demo", "1");
+        } else {
+            constructor.timeout(Duration.ofSeconds(15));
+        }
+        HttpRequest peticion = constructor.build();
         HttpResponse<byte[]> respuesta;
         try {
             respuesta = http.send(peticion, BodyHandlers.ofByteArray());
@@ -100,6 +105,7 @@ public class ProxyCurso implements Curso {
         String mensaje = texto(respuesta.body());
         switch (estado) {
             case 400 -> throw new IllegalArgumentException(mensaje);
+            case 403 -> throw new AccesoDenegadoException(mensaje);
             case 404 -> throw new NoSuchElementException(mensaje);
             default -> throw new IOException(mensaje);
         }
@@ -112,8 +118,8 @@ public class ProxyCurso implements Curso {
         return BodyPublishers.ofString(texto == null ? "" : texto, StandardCharsets.UTF_8);
     }
 
-    private static String query(String titulo, boolean isPhoto, String nombreImagen) {
-        String query = "?isPhoto=" + isPhoto;
+    private static String query(String titulo, boolean isPhoto, boolean visible, String nombreImagen) {
+        String query = "?isPhoto=" + isPhoto + "&visible=" + visible;
         if (titulo != null) query += "&titulo=" + codificar(titulo);
         if (nombreImagen != null) query += "&nombre=" + codificar(nombreImagen);
         return query;

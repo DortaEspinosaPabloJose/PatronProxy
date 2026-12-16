@@ -22,14 +22,34 @@ function restaurarRol() {
   }
 }
 
-// Resúmenes del listado: { id, titulo, isPhoto }
+function demoActiva() {
+  return document.body.classList.contains("con-demo");
+}
+
+// En modo demostración las peticiones salen de una en una, para poder seguirlas.
+let colaDemo = Promise.resolve();
+
+// Todas las peticiones de contenidos pasan por aquí: añade el rol y, si toca, la marca de demo.
+function api(url, opciones = {}, rol = rolActual()) {
+  const enviar = () => {
+    const cabeceras = { ...opciones.headers, "X-Rol": rol };
+    if (demoActiva()) cabeceras["X-Demo"] = "1";
+    return fetch(url, { ...opciones, headers: cabeceras });
+  };
+  if (!demoActiva()) return enviar();
+  const respuesta = colaDemo.then(enviar);
+  colaDemo = respuesta.then(() => {}, () => {});
+  return respuesta;
+}
+
+// Resúmenes del listado: { id, titulo, isPhoto, visible }
 let contenidos = [];
 // Contenidos cuyo body ya se ha traído, por id
 const cargados = new Map();
 
 async function obtenerContenido(id) {
   if (!cargados.has(id)) {
-    const respuesta = await fetch("/contenidos/" + id);
+    const respuesta = await api("/contenidos/" + id);
     if (!respuesta.ok) throw new Error(await respuesta.text());
     cargados.set(id, await respuesta.json());
   }
@@ -58,8 +78,19 @@ async function rellenar(hueco) {
 function crearBody(contenido) {
   if (!contenido.isPhoto) return crear("p", "", contenido.body);
   const imagen = document.createElement("img");
-  imagen.src = "/imagenes/" + encodeURIComponent(contenido.body);
   imagen.alt = contenido.titulo;
+  // Con fetch en lugar de src directo, para poder enviar el rol
+  api("/imagenes/" + contenido.id)
+    .then(async (respuesta) => {
+      if (!respuesta.ok) throw new Error(await respuesta.text());
+      const url = URL.createObjectURL(await respuesta.blob());
+      imagen.addEventListener("load", () => URL.revokeObjectURL(url), { once: true });
+      imagen.src = url;
+    })
+    .catch((e) => {
+      console.error(e);
+      imagen.replaceWith(crear("p", "error", "No se ha podido cargar la imagen"));
+    });
   return imagen;
 }
 
@@ -97,6 +128,10 @@ function crearBoton(texto, clase, accion) {
 function crearElementoContenido(contenido) {
   const articulo = crear("article", "contenido");
   articulo.appendChild(crear("h2", "", contenido.titulo));
+  if (!contenido.visible) {
+    articulo.classList.add("oculto");
+    articulo.appendChild(crear("span", "etiqueta-oculto", "Oculto al alumnado"));
+  }
 
   if (cargados.has(contenido.id)) {
     articulo.appendChild(crearBody(cargados.get(contenido.id)));
@@ -157,6 +192,12 @@ function crearFormulario(contenido) {
   tipo.addEventListener("change", ajustarTipo);
   ajustarTipo();
 
+  const visible = document.createElement("input");
+  visible.type = "checkbox";
+  visible.checked = contenido ? contenido.visible : true;
+  const campoVisible = crear("label", "casilla");
+  campoVisible.append(visible, document.createTextNode("Visible para el alumnado"));
+
   const error = crear("div", "error");
   error.setAttribute("role", "alert");
 
@@ -165,21 +206,21 @@ function crearFormulario(contenido) {
   const acciones = crear("div", "acciones");
   acciones.append(crearBoton("Cancelar", "secundario", () => { enEdicion = null; pintar(); }), guardar);
 
-  form.append(campo("Título", titulo), campo("Tipo", tipo), campoTexto, campoImagen, error, acciones);
+  form.append(campo("Título", titulo), campo("Tipo", tipo), campoTexto, campoImagen, campoVisible, error, acciones);
   form.addEventListener("submit", async (evento) => {
     evento.preventDefault();
     error.textContent = "";
     guardar.disabled = true;
 
     const esImagen = tipo.value === "imagen";
-    const query = new URLSearchParams({ titulo: titulo.value, isPhoto: esImagen });
+    const query = new URLSearchParams({ titulo: titulo.value, isPhoto: esImagen, visible: visible.checked });
     let cuerpo = texto.value;
     if (esImagen) {
       cuerpo = fichero.files[0] || "";
       if (fichero.files[0]) query.set("nombre", fichero.files[0].name);
     }
     try {
-      const respuesta = await fetch(
+      const respuesta = await api(
         "/contenidos" + (contenido ? "/" + contenido.id : "") + "?" + query,
         {
           method: contenido ? "PUT" : "POST",
@@ -202,7 +243,7 @@ function crearFormulario(contenido) {
 async function eliminar(contenido) {
   if (!confirm(`¿Seguro que quieres eliminar "${contenido.titulo}"?`)) return;
   try {
-    const respuesta = await fetch("/contenidos/" + contenido.id, { method: "DELETE" });
+    const respuesta = await api("/contenidos/" + contenido.id, { method: "DELETE" });
     if (!respuesta.ok) throw new Error(await respuesta.text());
   } catch (e) {
     alert("No se ha podido eliminar: " + e.message);
@@ -223,16 +264,22 @@ function pintar() {
   botonAnadir.hidden = rolActual() !== "profesor" || enEdicion !== null;
 }
 
+let numeroDeCarga = 0;
+
 async function cargarContenidos() {
+  const carga = ++numeroDeCarga;
   try {
-    const respuesta = await fetch("/contenidos");
+    const respuesta = await api("/contenidos");
     if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`);
-    contenidos = await respuesta.json();
+    const recibidos = await respuesta.json();
+    if (carga !== numeroDeCarga) return; // hay una carga más reciente
+    contenidos = recibidos;
     cargados.clear();
     cargaCorrecta = true;
     pintar();
   } catch (e) {
     console.error(e);
+    if (carga !== numeroDeCarga) return;
     cargaCorrecta = false;
     lista.replaceChildren();
     mensajeEstado.textContent = "No se han podido cargar los contenidos";
@@ -247,7 +294,8 @@ document.querySelectorAll('input[name="rol"]').forEach((opcion) =>
   opcion.addEventListener("change", () => {
     try { localStorage.setItem(CLAVE_ROL, rolActual()); } catch (e) {}
     enEdicion = null;
-    if (cargaCorrecta) pintar();
+    // El listado depende del rol: hay contenidos ocultos al alumnado
+    cargarContenidos();
   })
 );
 

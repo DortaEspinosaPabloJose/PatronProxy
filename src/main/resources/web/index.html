@@ -8,18 +8,21 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/estilos.css">
+  <script src="/demo.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
-  <header class="cabecera">
-    <div class="marca">Universidad <span>de La Laguna</span></div>
-    <fieldset class="selector-rol">
-      <legend>Rol de usuario</legend>
-      <label><input type="radio" name="rol" value="alumno" checked><span>Alumno</span></label>
-      <label><input type="radio" name="rol" value="profesor"><span>Profesor</span></label>
-    </fieldset>
-  </header>
+<header class="cabecera">
+  <div class="marca">Universidad <span>de La Laguna</span></div>
+  <label class="interruptor-demo"><input type="checkbox" id="demo-activa"><span>Demo</span></label>
+  <fieldset class="selector-rol">
+    <legend>Rol de usuario</legend>
+    <label><input type="radio" name="rol" value="alumno" checked><span>Alumno</span></label>
+    <label><input type="radio" name="rol" value="profesor"><span>Profesor</span></label>
+  </fieldset>
+</header>
 
+<div class="cuerpo">
   <main class="curso">
     <h1>DISEÑO ARQUITECTÓNICOS Y PATRONES</h1>
 
@@ -31,10 +34,44 @@
     <button id="boton-anadir" class="boton boton-anadir" type="button" hidden>Añadir contenido</button>
   </main>
 
-  <footer class="pie">
-    <p>© 2026 Universidad de La Laguna. Todos los derechos reservados.</p>
-    <p>Aviso legal · Política de privacidad · Política de cookies · Accesibilidad</p>
-    <p>Prototipo con fines académicos. No es un sitio web oficial de la Universidad de La Laguna.</p>
-  </footer>
+  <aside id="panel-demo" class="panel-demo" hidden aria-label="Modo demostración">
+    <h2>Cadena de proxies</h2>
+    <ol class="cadena">
+      <li class="instancia">Instancia cliente</li>
+      <li data-eslabon="ProxyLogging"><b>ProxyLogging</b><small>registra la petición</small></li>
+      <li data-eslabon="ProxySeguridad"><b>ProxySeguridad</b><small>comprueba el rol</small></li>
+      <li data-eslabon="ProxyContenido"><b>ProxyContenido</b><small>lazy loading del body</small></li>
+      <li data-eslabon="ProxyCache"><b>ProxyCache</b><small>responde si ya lo tiene</small></li>
+      <li data-eslabon="ProxyRemoto"><b>ProxyRemoto</b><small>habla HTTP con el servidor</small></li>
+      <li class="instancia">Instancia servidor</li>
+      <li data-eslabon="ProxySeguridadServidor"><b>ProxySeguridad</b><small>vuelve a comprobar el rol</small></li>
+      <li data-eslabon="CursoReal"><b>CursoReal</b><small>sujeto real: lee y escribe los ficheros</small></li>
+    </ol>
+
+    <div class="paso" aria-live="polite">
+      <div id="demo-operacion" class="paso-operacion">Sin peticiones en pausa</div>
+      <div id="demo-mensaje">Recarga la página, haz scroll o lanza un escenario.</div>
+    </div>
+    <button type="button" class="boton" id="demo-siguiente" disabled>Siguiente</button>
+
+    <h3>Escenarios</h3>
+    <div class="escenarios">
+      <button type="button" class="boton secundario" data-escenario="eliminar">Eliminar como alumno</button>
+      <button type="button" class="boton secundario" data-escenario="editar">Editar como alumno</button>
+      <button type="button" class="boton secundario" data-escenario="oculto">Ver un contenido oculto como alumno</button>
+    </div>
+    <div id="demo-resultado" class="resultado" role="status"></div>
+    <button type="button" class="boton secundario" id="demo-vaciar">Vaciar caché</button>
+
+    <h3>Pasos</h3>
+    <ol id="demo-historial" class="historial"></ol>
+  </aside>
+</div>
+
+<footer class="pie">
+  <p>© 2026 Universidad de La Laguna. Todos los derechos reservados.</p>
+  <p>Aviso legal · Política de privacidad · Política de cookies · Accesibilidad</p>
+  <p>Prototipo con fines académicos. No es un sitio web oficial de la Universidad de La Laguna.</p>
+</footer>
 </body>
 </html>

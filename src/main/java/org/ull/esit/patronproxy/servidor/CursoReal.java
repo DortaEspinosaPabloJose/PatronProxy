@@ -39,29 +39,30 @@ public class CursoReal implements Curso {
     @Override
     public synchronized List<ResumenContenido> listar() throws IOException {
         return leerTodos().stream()
-                .map(c -> new ResumenContenido(c.getId(), c.getTitulo(), c.isPhoto()))
+                .map(c -> new ResumenContenido(c.getId(), c.getTitulo(), c.isPhoto(), c.isVisible()))
                 .toList();
     }
 
     @Override
-    public synchronized byte[] obtenerImagen(String nombre) throws IOException {
-        Path imagen = rutaImagen(nombre);
+    public synchronized byte[] obtenerImagen(int id) throws IOException {
+        Contenido contenido = obtener(id);
+        Path imagen = contenido.isPhoto() ? rutaImagen(contenido.getBody()) : null;
         if (imagen == null || !Files.isRegularFile(imagen)) {
-            throw new NoSuchElementException("No existe la imagen " + nombre);
+            throw new NoSuchElementException("El contenido " + id + " no tiene imagen");
         }
         return Files.readAllBytes(imagen);
     }
 
     @Override
-    public synchronized Contenido crear(String titulo, boolean isPhoto, String texto,
+    public synchronized Contenido crear(String titulo, boolean isPhoto, boolean visible, String texto,
                                         String nombreImagen, byte[] datosImagen) throws IOException {
-        return guardar(null, titulo, isPhoto, texto, nombreImagen, datosImagen);
+        return guardar(null, titulo, isPhoto, visible, texto, nombreImagen, datosImagen);
     }
 
     @Override
-    public synchronized Contenido editar(int id, String titulo, boolean isPhoto, String texto,
+    public synchronized Contenido editar(int id, String titulo, boolean isPhoto, boolean visible, String texto,
                                          String nombreImagen, byte[] datosImagen) throws IOException {
-        return guardar(id, titulo, isPhoto, texto, nombreImagen, datosImagen);
+        return guardar(id, titulo, isPhoto, visible, texto, nombreImagen, datosImagen);
     }
 
     /** Contenidos completos, ordenados por id. */
@@ -89,7 +90,7 @@ public class CursoReal implements Curso {
      * @param nombreImagen  nombre del fichero subido; null si no se ha elegido ninguno
      * @param datosImagen   bytes del fichero subido
      */
-    private Contenido guardar(Integer id, String titulo, boolean isPhoto,
+    private Contenido guardar(Integer id, String titulo, boolean isPhoto, boolean visible,
                               String texto, String nombreImagen, byte[] datosImagen) throws IOException {
         if (titulo == null || titulo.isBlank()) {
             throw new IllegalArgumentException("El título es obligatorio");
@@ -102,11 +103,11 @@ public class CursoReal implements Curso {
             if (texto == null || texto.isBlank()) {
                 throw new IllegalArgumentException("El texto es obligatorio");
             }
-            nuevo = new Texto(idFinal, titulo, texto);
+            nuevo = new Texto(idFinal, titulo, texto, visible);
         } else if (nombreImagen != null) {
-            nuevo = new Imagen(idFinal, titulo, guardarImagen(nombreImagen, datosImagen));
+            nuevo = new Imagen(idFinal, titulo, guardarImagen(nombreImagen, datosImagen), visible);
         } else if (anterior != null && anterior.isPhoto()) {
-            nuevo = new Imagen(idFinal, titulo, anterior.getBody());
+            nuevo = new Imagen(idFinal, titulo, anterior.getBody(), visible);
         } else {
             throw new IllegalArgumentException("Tienes que elegir una imagen");
         }
