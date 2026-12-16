@@ -1,4 +1,4 @@
-package es.ull.patronproxy.modelo;
+package org.ull.esit.patronproxy.modelo;
 
 import java.util.Objects;
 

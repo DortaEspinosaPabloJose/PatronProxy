@@ -1,4 +1,4 @@
-package es.ull.patronproxy.modelo;
+package org.ull.esit.patronproxy.modelo;
 
 /** Contenido de texto: el body es el texto completo. */
 public class Texto extends Contenido {

@@ -1,8 +1,8 @@
-package org.ull.esit.json;
+package org.ull.esit.patronproxy.json;
 
-import es.ull.patronproxy.modelo.Contenido;
-import es.ull.patronproxy.modelo.Imagen;
-import es.ull.patronproxy.modelo.Texto;
+import org.ull.esit.patronproxy.modelo.Contenido;
+import org.ull.esit.patronproxy.modelo.Imagen;
+import org.ull.esit.patronproxy.modelo.Texto;
 
 import java.util.HashMap;
 import java.util.Map;

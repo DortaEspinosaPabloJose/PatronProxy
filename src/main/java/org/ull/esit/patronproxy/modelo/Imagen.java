@@ -1,4 +1,4 @@
-package es.ull.patronproxy.modelo;
+package org.ull.esit.patronproxy.modelo;
 
 /** Contenido de imagen: el body es el nombre del fichero de la imagen. */
 public class Imagen extends Contenido {

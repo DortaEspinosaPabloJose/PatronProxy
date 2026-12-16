@@ -1,6 +1,6 @@
-package org.ull.esit.json;
+package org.ull.esit.patronproxy.json;
 
-import es.ull.patronproxy.modelo.Contenido;
+import org.ull.esit.patronproxy.modelo.Contenido;
 
 /** Crea el JSON de un contenido a partir de lo que introduce el profesor. */
 public class CreadorJsonContenido {
