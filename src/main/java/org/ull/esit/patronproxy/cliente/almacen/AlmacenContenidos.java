@@ -1,0 +1,159 @@
+package org.ull.esit.patronproxy.cliente.almacen;
+
+import org.ull.esit.patronproxy.cliente.json.CreadorJsonContenido;
+import org.ull.esit.patronproxy.cliente.json.LectorJsonContenido;
+import org.ull.esit.patronproxy.modelo.Contenido;
+import org.ull.esit.patronproxy.modelo.Imagen;
+import org.ull.esit.patronproxy.modelo.Texto;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.NoSuchElementException;
+import java.util.Set;
+import java.util.stream.Stream;
+
+/**
+ * Almacén local PROVISIONAL, hasta que exista la instancia servidor:
+ * un .json por contenido en contenidos/ y las imágenes en imagenes/.
+ */
+public class AlmacenContenidos {
+
+    private static final Set<String> EXTENSIONES = Set.of("png", "jpg", "jpeg", "gif", "webp");
+
+    private final Path carpetaContenidos;
+    private final Path carpetaImagenes;
+    private final LectorJsonContenido lector = new LectorJsonContenido();
+    private final CreadorJsonContenido creador = new CreadorJsonContenido();
+
+    public AlmacenContenidos(Path base) throws IOException {
+        carpetaContenidos = Files.createDirectories(base.resolve("contenidos"));
+        carpetaImagenes = Files.createDirectories(base.resolve("imagenes"));
+    }
+
+    /** Contenidos ordenados: primero los que tengan id del servidor, después -1, -2... */
+    public synchronized List<Contenido> listar() throws IOException {
+        List<Contenido> contenidos = new ArrayList<>();
+        List<Path> ficheros;
+        try (Stream<Path> s = Files.list(carpetaContenidos)) {
+            ficheros = s.filter(f -> f.getFileName().toString().endsWith(".json")).toList();
+        }
+        for (Path fichero : ficheros) {
+            try {
+                contenidos.add(lector.leer(Files.readString(fichero)));
+            } catch (IllegalArgumentException | IOException e) {
+                System.err.println("Se ignora " + fichero + ": " + e);
+            }
+        }
+        contenidos.sort(Comparator.comparing((Contenido c) -> c.getId() < 0)
+                .thenComparingLong(c -> Math.abs((long) c.getId())));
+        return contenidos;
+    }
+
+    /**
+     * Crea (id == null) o edita (id != null) un contenido.
+     *
+     * @param texto         texto del contenido, si no es imagen
+     * @param nombreImagen  nombre del fichero subido; null si no se ha elegido ninguno
+     * @param datosImagen   bytes del fichero subido
+     */
+    public synchronized Contenido guardar(Integer id, String titulo, boolean isPhoto,
+            String texto, String nombreImagen, byte[] datosImagen) throws IOException {
+        if (titulo == null || titulo.isBlank()) {
+            throw new IllegalArgumentException("El título es obligatorio");
+        }
+        Contenido anterior = id == null ? null : buscar(id);
+        int idFinal = id == null ? siguienteIdTemporal() : id;
+
+        Contenido nuevo;
+        if (!isPhoto) {
+            if (texto == null || texto.isBlank()) {
+                throw new IllegalArgumentException("El texto es obligatorio");
+            }
+            nuevo = new Texto(idFinal, titulo, texto);
+        } else if (nombreImagen != null) {
+            nuevo = new Imagen(idFinal, titulo, guardarImagen(nombreImagen, datosImagen));
+        } else if (anterior != null && anterior.isPhoto()) {
+            nuevo = new Imagen(idFinal, titulo, anterior.getBody());
+        } else {
+            throw new IllegalArgumentException("Tienes que elegir una imagen");
+        }
+
+        Files.writeString(ficheroDe(idFinal), creador.crear(nuevo), StandardCharsets.UTF_8);
+        return nuevo;
+    }
+
+    /** Borra el .json y, si era una imagen que no usa ningún otro contenido, también la imagen. */
+    public synchronized void eliminar(int id) throws IOException {
+        Contenido contenido = buscar(id);
+        Files.delete(ficheroDe(id));
+        if (contenido.isPhoto() && listar().stream()
+                .noneMatch(c -> c.isPhoto() && c.getBody().equals(contenido.getBody()))) {
+            Path imagen = rutaImagen(contenido.getBody());
+            if (imagen != null) {
+                Files.deleteIfExists(imagen);
+            }
+        }
+    }
+
+    /** Ruta de una imagen dentro de imagenes/, o null si el nombre no es válido. */
+    public Path rutaImagen(String nombre) {
+        if (nombre.isBlank() || nombre.contains("/") || nombre.contains("\\")
+                || !EXTENSIONES.contains(extension(nombre))) {
+            return null;
+        }
+        return carpetaImagenes.resolve(nombre);
+    }
+
+    private String guardarImagen(String nombre, byte[] datos) throws IOException {
+        if (rutaImagen(nombre) == null) {
+            throw new IllegalArgumentException("Formato no admitido (usa png, jpg, jpeg, gif o webp)");
+        }
+        if (datos.length == 0) {
+            throw new IllegalArgumentException("El fichero de imagen está vacío");
+        }
+        int punto = nombre.lastIndexOf('.');
+        String candidato = nombre;
+        for (int n = 1; ; n++) {
+            try {
+                Files.createFile(rutaImagen(candidato));
+                break;
+            } catch (FileAlreadyExistsException e) {
+                candidato = nombre.substring(0, punto) + "-" + n + nombre.substring(punto);
+            }
+        }
+        Files.write(rutaImagen(candidato), datos);
+        return candidato;
+    }
+
+    private Contenido buscar(int id) throws IOException {
+        Path fichero = ficheroDe(id);
+        if (!Files.exists(fichero)) {
+            throw new NoSuchElementException("No existe el contenido " + id);
+        }
+        return lector.leer(Files.readString(fichero));
+    }
+
+    private int siguienteIdTemporal() throws IOException {
+        int menor = listar().stream().mapToInt(Contenido::getId).min().orElse(0);
+        int id = Math.min(menor, 0) - 1;
+        while (Files.exists(ficheroDe(id))) {
+            id--;
+        }
+        return id;
+    }
+
+    private Path ficheroDe(int id) {
+        return carpetaContenidos.resolve(id + ".json");
+    }
+
+    private static String extension(String nombre) {
+        return nombre.substring(nombre.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+    }
+}
