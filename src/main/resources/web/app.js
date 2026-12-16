@@ -27,7 +27,8 @@ function actualizarBoton() {
 }
 
 // Construye el elemento de un contenido.
-// Formato PROVISIONAL ({ tipo, titulo, cuerpo }), pendiente de diseñar el esquema JSON.
+// Formato: { id: int, titulo: String, isPhoto: bool, body: String }.
+// Si isPhoto es true, body es el nombre de la imagen; si no, el texto completo.
 function crearElementoContenido(contenido) {
   const articulo = document.createElement("article");
   articulo.className = "contenido";
@@ -38,14 +39,14 @@ function crearElementoContenido(contenido) {
     articulo.appendChild(titulo);
   }
 
-  if (contenido.tipo === "imagen") {
+  if (contenido.isPhoto) {
     const imagen = document.createElement("img");
-    imagen.src = contenido.cuerpo;
+    imagen.src = "/imagenes/" + encodeURIComponent(contenido.body);
     imagen.alt = contenido.titulo || "";
     articulo.appendChild(imagen);
   } else {
     const texto = document.createElement("p");
-    texto.textContent = contenido.cuerpo || "";
+    texto.textContent = contenido.body || "";
     articulo.appendChild(texto);
   }
   return articulo;
