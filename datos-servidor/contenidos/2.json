@@ -2,5 +2,6 @@
   "id": 2,
   "titulo": "Prueba texto 2",
   "isPhoto": false,
+  "visible": true,
   "body": "Esto tambien es un texto de prueba."
 }
